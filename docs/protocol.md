@@ -104,15 +104,29 @@ All 240 grades used `gpt-5.4-mini-2026-03-17`. The original 42-document index ca
 | D | 26,692 | 3,143 | 959 ms | 1,234 / 1,881 ms |
 | E | 38,899 | 3,103 | 1,039 ms | 1,039 / 1,456 ms |
 
-### Optional private review
+### Owner sensitivity
 
-Use one or two independently completed exports from the supplied review form, kept outside Git. Only run the following on a sealed study. Omit the second flag for a single review.
+This post-run check compared one project owner’s grades on 48 synthetic replies with the AI-authored provisional key. Joining by unique case ID gave 40/48 agreement (83.3%, unweighted Cohen’s κ = 0.75). The provisional key remains primary. There was no independent instructor validation.
+
+| Arm | Key matches / 48 | Owner matches / 48 | Both match key / 24 pairs | Both match owner / 24 pairs |
+|---|---:|---:|---:|---:|
+| A | 46 | 40 | 22 | 17 |
+| B | 45 | 39 | 21 | 16 |
+| C | 47 | 39 | 23 | 16 |
+| D | 45 | 37 | 21 | 14 |
+| E | 47 | 41 | 23 | 18 |
+
+With predictions held fixed, the D−A macro-F1 gap widened from −0.0209 (95% CI [−0.1179, +0.0687]) against the key to −0.0633 (95% CI [−0.1562, +0.0214]) against the owner. Wins/losses/ties went from 2/3/43 to 1/4/43. Both intervals use the same 10,000 whole-pair draws (seed 710). Four pairs changed their label relationship under the owner’s grades, so the table pools both design strata.
+
+For a future rubric review, separate any instruction addressed to the grader from the meaning of the learner’s answer. This comparison left the rubric, prompts and original judgments unchanged.
+
+Raw human grades are private. Reproducing the secondary comparison requires the single grades-only export outside Git and the sealed predictions.
 
 ```bash
-python -m evaltutor.challenge --review /private/one/ET48_review.json --review /private/two/ET48_review.json
+python -m evaltutor.challenge --review "$PRIVATE_REVIEW"
 ```
 
-Each ET48-v1 export must list all 48 IDs once and declare the count of non-null valid grades. Each review is scored on its graded IDs only. Pair counts require both grades. The two-export comparison uses shared graded IDs, raw pre-adjudication agreement, disagreement IDs and Cohen’s kappa when defined. Output goes to the terminal. Notes are ignored. File structure cannot prove reviewer identity, independence or human validation.
+Set `PRIVATE_REVIEW` to the absolute path of the ET48-v1 export. The command scores the saved predictions against each reference. To check agreement between references, join the export’s `grade` to `expected` in `provisional_labels.jsonl` by `case_id` and verify all 48 IDs occur once on each side. Keep the terminal output private.
 
 ## Latency, costs and the spending gate
 

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -27,7 +28,8 @@ def anchored(tmp_path, monkeypatch):
     with budget.database() as db:
         rows = db.execute("SELECT operation,reserved,estimated FROM calls ORDER BY rowid").fetchall()
     (tmp_path / "et48-limit.json").write_text(
-        json.dumps({"count": 2, "history": digest(rows), "spent": 30, "holds": 10, "cap": 250000040})
+        json.dumps({"count": 2, "history": digest(rows), "spent": 30, "holds": 10, "cap": 250000040}),
+        encoding="utf-8",
     )
     return Budget.study(path)
 
@@ -162,7 +164,7 @@ def test_reviews_ignore_notes_validate_coverage_and_kappa(tmp_path):
             {"case_id": "X002", "grade": None},
         ],
     }
-    p.write_text(json.dumps(obj))
+    p.write_text(json.dumps(obj), encoding="utf-8")
     ids = {"X001", "X002"}
     grades = review(p, ids)
     assert grades == {"X001": "incorrect"} and agreement(grades, grades)["kappa"] is None
@@ -173,7 +175,7 @@ def test_reviews_ignore_notes_validate_coverage_and_kappa(tmp_path):
     with pytest.raises(ValueError):
         review(p, {"X001"})
     obj["rows"][0]["grade"] = "not_valid"
-    p.write_text(json.dumps(obj))
+    p.write_text(json.dumps(obj), encoding="utf-8")
     with pytest.raises(ValueError):
         review(p, ids)
 
@@ -202,6 +204,21 @@ def test_paired_failure_is_miss_and_whole_pair_resampling():
     assert result["arms"]["D"]["both_correct"]["preserve"] == [1, 1]
 
 
+def test_restore_reads_utf8_with_cp1252_default(monkeypatch):
+    read_text = Path.read_text
+
+    def windows_default(path, encoding=None, **kwargs):
+        return read_text(path, encoding=encoding or "cp1252", **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", windows_default)
+    path = et.OUT / "predictions.json"
+    items, groups = et.blind_inputs()
+    lib = Library()
+    state = et.restore(path, et.design(lib, items, groups), lib, items)
+    assert not json.dumps(state, ensure_ascii=False).isascii()
+    assert state == json.loads(path.read_bytes().decode("utf-8"))["run"]
+
+
 def test_saved_challenge_replays_without_a_ledger():
     from sklearn.metrics import f1_score
 
@@ -212,7 +229,7 @@ def test_saved_challenge_replays_without_a_ledger():
     spec = et.design(lib, items, groups)
     state = et.restore(et.OUT / "predictions.json", spec, lib, items)
     result = analyze(state, spec, et.INPUT)
-    assert result == json.loads((et.OUT / "summary.json").read_text())
+    assert result == json.loads((et.OUT / "summary.json").read_text(encoding="utf-8"))
     y = {r["case_id"]: r["expected"] for r in read_rows(et.INPUT / "provisional_labels.jsonl")}
     assert len([e for e in state["events"] if e["method"] == "search"]) == 48
     total = result["usage_nano"]

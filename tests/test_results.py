@@ -13,7 +13,7 @@ from evaltutor.schemas import METHODS, RESULTS, cases, read_rows
 
 
 def test_development_choice_and_rankings():
-    lock = json.loads((RESULTS / "development.json").read_text())
+    lock = json.loads((RESULTS / "development.json").read_text(encoding="utf-8"))
     library = Library()
     assert lock["fingerprint"] == library.fingerprint(lock["backend"])
     scores = {
@@ -32,7 +32,7 @@ def test_development_choice_and_rankings():
 def test_every_saved_request_has_the_original_inputs_and_grounded_citations():
     library = Library()
     test = {x.case_id: x for x in cases("evaluation")}
-    k = json.loads((RESULTS / "development.json").read_text())["k"]
+    k = json.loads((RESULTS / "development.json").read_text(encoding="utf-8"))["k"]
     rows = read_rows(RESULTS / "predictions.jsonl")
     assert len({r["experiment"] for r in rows}) == 1
     assert {r["case_id"] for r in rows} == set(test)
@@ -63,7 +63,7 @@ def test_every_saved_request_has_the_original_inputs_and_grounded_citations():
 
 def test_saved_metrics_and_recovery_are_reproducible():
     rows = read_rows(RESULTS / "predictions.jsonl")
-    summary = json.loads((RESULTS / "summary.json").read_text())
+    summary = json.loads((RESULTS / "summary.json").read_text(encoding="utf-8"))
     assert summarize(frame(rows), summary["retrieval"]["k"]) == summary
     assert summary["complete_cases"]["n"] == 88
     retries = read_rows(RESULTS / "recovery.jsonl")

@@ -44,7 +44,7 @@ def load():
     lock, records, retries = read_run(RESULTS)
     test = cases("evaluation")
     rows = {row["case_id"]: {t["method"]: t for t in row["trials"]} for row in records}
-    summary = json.loads((RESULTS / "summary.json").read_text())
+    summary = json.loads((RESULTS / "summary.json").read_text(encoding="utf-8"))
     recovery = {r["request_hash"]: r for r in retries}
     return test, rows, lock, summary, recovery
 

@@ -2,7 +2,7 @@
 
 **Should an English practice app retrieve grading rules for every reply?** A beginner who says “Seven, sorry, I mean six” has made a definite mistake if the target is seven. “Maybe six or seven” needs a follow-up. A good tutor also accepts a paraphrase that conveys the target meaning.
 
-**Start a pilot with a fixed prompt (A).** It matched 46/48 provisional labels and took about a second. Retrieving both policies and examples (D) added 0.25 s on average and matched one fewer label. The cost difference was tiny. The case for keeping retrieval out is simpler operation with no clear grading benefit here.
+**Use the fixed prompt (A) as the low-cost baseline.** Full retrieval (D) showed no grading advantage on this challenge. It matched one fewer provisional label than A and added 0.25 s per reply on average.
 
 ## What changed when we varied the prompt?
 
@@ -18,7 +18,11 @@ The second study, **ET48**, tested the same 48 replies in all five conditions. T
 
 ¹ Standalone estimates include one lookup per reply where needed. The experiment shared each lookup across B–D. [Results and denominators](results/v2/summary.json) · [Methods and costs](docs/protocol.md)
 
-**D − A macro-F1 was −0.021** (95% paired bootstrap interval −0.118 to +0.069). D fixed two misses, introduced three and tied on 43. The interval allows gains and losses. E is worth checking with instructors next. It avoided A’s one false rejection without a retriever, at about $0.19 more per thousand. Its one extra match is weak evidence.
+**D − A macro-F1 was −0.021** (95% paired bootstrap interval −0.118 to +0.069). D fixed two misses, introduced three and tied on 43. The interval allows gains and losses.
+
+In a [post-run comparison](docs/protocol.md#owner-sensitivity) on the same synthetic replies, one project owner agreed with the AI-authored key on 40/48 (83.3%, κ = 0.75). The key remains primary, and reproducing this comparison requires the private grade export.
+
+**If avoiding false rejections matters, E is the strongest alternative to pilot.** Using all 12 rules with fixed examples avoided one false rejection and gained one match over A under each reference. E ran in a separate later pass and averaged 56 ms more per reply at an extra $0.189 per 1,000 grades. A one-reply gain leaves the advantage uncertain.
 
 - **Helped · X016.** D accepted “Floor four for two people” for the fourth floor. A penalized the extra detail.
 - **Hurt · X032.** D accepted “Friday. Actually, I still need to decide.” A asked for clarification.

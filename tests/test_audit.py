@@ -50,17 +50,19 @@ def test_reject_mismatches_before_return_or_report(tmp_path, change):
         first["trials"][0]["request_hash"] = "new"
     elif change == "retry":
         p = tmp_path / "recovery.jsonl"
-        p.write_text(p.read_text().replace('"request_hash": "', '"request_hash": "a'))
+        content = p.read_text(encoding="utf-8")
+        p.write_text(content.replace('"request_hash": "', '"request_hash": "a'), encoding="utf-8")
     elif change == "missing":
         rows.pop()
     elif change == "lock":
         p = tmp_path / "development.json"
-        p.write_text(json.dumps(dict(json.loads(p.read_text()), k=1)))
+        lock = json.loads(p.read_text(encoding="utf-8"))
+        p.write_text(json.dumps(dict(lock, k=1)), encoding="utf-8")
     elif change == "extra":
         rows.append(first)
     elif change == "model":
         first["trials"][0]["generation"]["model"] = "gpt-5.4-mini-2099-01-01"
-    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     api = FakeAPI(tmp_path)
     with pytest.raises(ValueError):
         run(tmp_path, 1, api)

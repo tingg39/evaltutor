@@ -71,7 +71,7 @@ class Budget:
         checkpoint = path.with_name("et48-limit.json")
         if not path.is_file() or not checkpoint.is_file():
             raise Blocked("Original ledger and ET48 checkpoint required")
-        anchor = json.loads(checkpoint.read_text())
+        anchor = json.loads(checkpoint.read_text(encoding="utf-8"))
         budget = cls(path, min(TARGET, anchor["cap"]))
         budget.anchor = anchor
         with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:

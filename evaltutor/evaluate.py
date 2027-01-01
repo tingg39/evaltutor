@@ -66,7 +66,7 @@ SNAPSHOT = "gpt-5.4-mini-2026-03-17"
 
 def check_archive(folder=RESULTS):
     """The original run predates manifests. Anchor its bytes to the audited checkout."""
-    for line in (ROOT / "docs/v1.sha256").read_text().splitlines():
+    for line in (ROOT / "docs/v1.sha256").read_text(encoding="utf-8").splitlines():
         expected, name = line.split()
         if name.startswith("results/") and folder.resolve() != RESULTS.resolve():
             continue
@@ -183,12 +183,12 @@ def validate_rows(rows, lock, retries=(), *, complete=False):
 def read_run(folder: Path):
     check_archive(folder)
     try:
-        lock = json.loads((folder / "development.json").read_text())
+        lock = json.loads((folder / "development.json").read_text(encoding="utf-8"))
         rows = read_rows(folder / "predictions.jsonl")
         path = folder / "recovery.jsonl"
         retries = read_rows(path) if path.exists() else []
         summary = folder / "summary.json"
-        if summary.exists() and json.loads(summary.read_text())["n"] > len(rows):
+        if summary.exists() and json.loads(summary.read_text(encoding="utf-8"))["n"] > len(rows):
             raise ValueError("Saved run was truncated")
         validate_rows(rows, lock, retries, complete=folder.resolve() == RESULTS.resolve())
         return lock, rows, retries

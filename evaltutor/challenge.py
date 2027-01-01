@@ -213,7 +213,7 @@ def design(lib, items, groups, folder=OUT, *, freeze=False, available=0):
         )
         folder.mkdir(parents=True, exist_ok=True)
         write_json(path, selected)
-    saved = json.loads(path.read_text())
+    saved = json.loads(path.read_text(encoding="utf-8"))
     if saved != manifest(lib, items, groups, saved["include_e"]):
         raise ValueError("Frozen ET48 design changed")
     return saved
@@ -264,12 +264,15 @@ def restore(path, spec, lib, items):
         if (path.parent / "summary.json").exists():
             raise ValueError("Sealed predictions are missing")
         return {"experiment": digest(spec), "index": None, "events": [], "sealed": False}
-    payload = json.loads(path.read_text())
+    payload = json.loads(path.read_text(encoding="utf-8"))
     state = payload["run"]
     if digest(state) != payload["sha256"] or state["experiment"] != digest(spec):
         raise ValueError("Predictions or experiment ID changed")
     summary = path.parent / "summary.json"
-    if summary.exists() and json.loads(summary.read_text())["predictions"] != payload["sha256"]:
+    if (
+        summary.exists()
+        and json.loads(summary.read_text(encoding="utf-8"))["predictions"] != payload["sha256"]
+    ):
         raise ValueError("Predictions no longer match sealed summary")
     plan = [step for block in spec["order"] for step in block]
     events = state["events"]
@@ -436,7 +439,7 @@ def main():
         elif (
             not args.review
             and (OUT / "summary.json").exists()
-            and json.loads((OUT / "summary.json").read_text()) != result
+            and json.loads((OUT / "summary.json").read_text(encoding="utf-8")) != result
         ):
             raise ValueError("Saved study summary does not match predictions")
         print(json.dumps(result, indent=2, allow_nan=False))

@@ -12,7 +12,7 @@ from .schemas import LABELS, policies, read_rows
 
 
 def review(path, ids):
-    export = json.loads(path.read_text())
+    export = json.loads(path.read_text(encoding="utf-8"))
     rows = export["rows"]
     if (
         export.get("version") != "ET48-v1"

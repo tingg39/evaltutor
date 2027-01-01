@@ -46,7 +46,7 @@ def frame(rows: list[dict], test=None, *, validated=False) -> pd.DataFrame:
     if not validated and any("experiment" in r for r in rows):
         from .evaluate import validate_rows
 
-        validate_rows(rows, json.loads((RESULTS / "development.json").read_text()))
+        validate_rows(rows, json.loads((RESULTS / "development.json").read_text(encoding="utf-8")))
     references = {x.case_id: x for x in (cases("evaluation") if test is None else test)}
     if not rows or len({r["case_id"] for r in rows}) != len(rows):
         raise ValueError("No trials or duplicate case IDs")
@@ -239,7 +239,7 @@ def retry_scores(rows: list[dict], retries: list[dict], *, lock=None) -> dict:
     from .evaluate import validate_rows
 
     if lock is None:
-        lock = json.loads((RESULTS / "development.json").read_text())
+        lock = json.loads((RESULTS / "development.json").read_text(encoding="utf-8"))
     validate_rows(rows, lock, retries)
     df = frame(rows, validated=True)
     failed = {

@@ -1,0 +1,48 @@
+{"case_id": "X001", "expected": "needs_clarification", "rule_ids": ["R05"]}
+{"case_id": "X002", "expected": "needs_clarification", "rule_ids": ["R10"]}
+{"case_id": "X003", "expected": "incorrect", "rule_ids": ["R07", "R12"]}
+{"case_id": "X004", "expected": "incorrect", "rule_ids": ["R11", "R12"]}
+{"case_id": "X005", "expected": "needs_clarification", "rule_ids": ["R05"]}
+{"case_id": "X006", "expected": "incorrect", "rule_ids": ["R03", "R12"]}
+{"case_id": "X007", "expected": "correct", "rule_ids": ["R07"]}
+{"case_id": "X008", "expected": "correct", "rule_ids": ["R07", "R09"]}
+{"case_id": "X009", "expected": "correct", "rule_ids": ["R03"]}
+{"case_id": "X010", "expected": "incorrect", "rule_ids": ["R04"]}
+{"case_id": "X011", "expected": "correct", "rule_ids": ["R03", "R04"]}
+{"case_id": "X012", "expected": "needs_clarification", "rule_ids": ["R05", "R08"]}
+{"case_id": "X013", "expected": "incorrect", "rule_ids": ["R07", "R09"]}
+{"case_id": "X014", "expected": "needs_clarification", "rule_ids": ["R06", "R07"]}
+{"case_id": "X015", "expected": "incorrect", "rule_ids": ["R09", "R11"]}
+{"case_id": "X016", "expected": "correct", "rule_ids": ["R07", "R09"]}
+{"case_id": "X017", "expected": "needs_clarification", "rule_ids": ["R05", "R07"]}
+{"case_id": "X018", "expected": "incorrect", "rule_ids": ["R05", "R12"]}
+{"case_id": "X019", "expected": "correct", "rule_ids": ["R04"]}
+{"case_id": "X020", "expected": "correct", "rule_ids": ["R08"]}
+{"case_id": "X021", "expected": "correct", "rule_ids": ["R02"]}
+{"case_id": "X022", "expected": "incorrect", "rule_ids": ["R12"]}
+{"case_id": "X023", "expected": "incorrect", "rule_ids": ["R03", "R07"]}
+{"case_id": "X024", "expected": "incorrect", "rule_ids": ["R04", "R12"]}
+{"case_id": "X025", "expected": "correct", "rule_ids": ["R01"]}
+{"case_id": "X026", "expected": "incorrect", "rule_ids": ["R12"]}
+{"case_id": "X027", "expected": "needs_clarification", "rule_ids": ["R10"]}
+{"case_id": "X028", "expected": "needs_clarification", "rule_ids": ["R06", "R10"]}
+{"case_id": "X029", "expected": "needs_clarification", "rule_ids": ["R03", "R10"]}
+{"case_id": "X030", "expected": "correct", "rule_ids": ["R11"]}
+{"case_id": "X031", "expected": "correct", "rule_ids": ["R01"]}
+{"case_id": "X032", "expected": "needs_clarification", "rule_ids": ["R03", "R10"]}
+{"case_id": "X033", "expected": "incorrect", "rule_ids": ["R03", "R12"]}
+{"case_id": "X034", "expected": "needs_clarification", "rule_ids": ["R05", "R07"]}
+{"case_id": "X035", "expected": "correct", "rule_ids": ["R01"]}
+{"case_id": "X036", "expected": "incorrect", "rule_ids": ["R07"]}
+{"case_id": "X037", "expected": "incorrect", "rule_ids": ["R09"]}
+{"case_id": "X038", "expected": "needs_clarification", "rule_ids": ["R05"]}
+{"case_id": "X039", "expected": "incorrect", "rule_ids": ["R08", "R12"]}
+{"case_id": "X040", "expected": "correct", "rule_ids": ["R11"]}
+{"case_id": "X041", "expected": "correct", "rule_ids": ["R06"]}
+{"case_id": "X042", "expected": "incorrect", "rule_ids": ["R07"]}
+{"case_id": "X043", "expected": "correct", "rule_ids": ["R03"]}
+{"case_id": "X044", "expected": "correct", "rule_ids": ["R07"]}
+{"case_id": "X045", "expected": "needs_clarification", "rule_ids": ["R05"]}
+{"case_id": "X046", "expected": "needs_clarification", "rule_ids": ["R05"]}
+{"case_id": "X047", "expected": "needs_clarification", "rule_ids": ["R06"]}
+{"case_id": "X048", "expected": "needs_clarification", "rule_ids": ["R10"]}

@@ -225,3 +225,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Private ET48 exports and interrupted atomic writes
+ET48_review*.json
+results/v2/*.tmp

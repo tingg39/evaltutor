@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from .api import DIMENSIONS, EMBED_MODEL, digest
+from .api import DIMENSIONS, EMBED_MODEL, Unavailable, digest
 from .grading import FIXED_EXAMPLES, FIXED_POLICIES
 from .schemas import Case, Item, Policy, cases, policies
 
@@ -85,7 +85,12 @@ class Library:
         else:
             vectors, stats = api.embed([query(item)])
             vector = vectors[0]
-        return self.rank(vector, k), stats
+        try:
+            return self.rank(vector, k), stats
+        except ValueError:
+            if api is None:
+                raise
+            raise Unavailable("invalid_context", stats) from None
 
     def context(self, method: str, k: int, hits: list[dict]) -> tuple[list[Policy], list[Case]]:
         if method == "zero":
@@ -109,7 +114,9 @@ class Library:
             rankings[ex.case_id] = [h["id"] for h in hits[: max(KS)]]
         scores = {
             k: float(
-                np.mean([recall(ex.rule_ids, rankings[ex.case_id], k) for ex in self.examples.values()])
+                np.mean(
+                    [recall(ex.rule_ids, rankings[ex.case_id], k) for ex in self.examples.values()]
+                )
             )
             for k in KS
         }

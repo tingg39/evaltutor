@@ -20,6 +20,14 @@ DIMENSIONS = 256
 class Unavailable(Exception):
     """Safe to display. Never pass through request bodies, headers or SDK error text."""
 
+    def __init__(self, message, usage=None):
+        super().__init__(message)
+        self.usage = usage or {"missing_usage": True}
+
+
+def embedding_body(texts):
+    return {"model": EMBED_MODEL, "input": texts, "dimensions": DIMENSIONS, "encoding_format": "float"}
+
 
 def digest(value) -> str:
     encoded = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
@@ -108,9 +116,12 @@ class API:
     def _call(self, body: dict, unpack, retry_503=False):
         key = digest(body)
         maximum = estimate(body)
+        held = 0
         for attempt in range(1 if retry_503 else 0, 2):
             operation = f"{key}/{attempt}"
             self.budget.reserve(operation, maximum, previous=f"{key}/0" if attempt else None)
+            held += maximum
+            missing = {"missing_usage": True, "hold_nano": held}
             started = time.perf_counter()
             try:
                 response = self._send(body)
@@ -126,20 +137,22 @@ class API:
                 ):
                     time.sleep(int(delay))
                     continue
-                raise Unavailable(f"API HTTP {exc.status_code}") from None
+                raise Unavailable(f"API HTTP {exc.status_code}", missing) from None
             except (APIError, httpx.HTTPError, TimeoutError, ValueError, OSError):
-                raise Unavailable("API connection or response failure") from None
+                raise Unavailable("API connection or response failure", missing) from None
             try:
                 stats = _usage(response, body, time.perf_counter() - started)
                 if stats["cost_nano"] > maximum:
                     raise ValueError("Estimate exceeded")
             except (AttributeError, TypeError, ValueError):
-                raise Unavailable("Missing or inconsistent model usage") from None
+                raise Unavailable("Missing or inconsistent model usage", missing) from None
+            if held > maximum:
+                stats["hold_nano"] = held - maximum
             try:
                 entries = unpack(response, stats)
             except (TypeError, AttributeError, ValueError, KeyError, IndexError, OverflowError):
                 self.budget.settle(operation, stats["cost_nano"])
-                raise Unavailable("Invalid response structure") from None
+                raise Unavailable("Invalid response structure", stats) from None
             self.budget.settle(operation, stats["cost_nano"], entries)
             return entries, stats
 
@@ -163,12 +176,7 @@ class API:
         vectors = {key: self.budget.lookup(key) for key in unique}
         missing = [key for key, v in vectors.items() if v is None]
         if missing:
-            body = {
-                "model": EMBED_MODEL,
-                "input": [unique[k] for k in missing],
-                "dimensions": DIMENSIONS,
-                "encoding_format": "float",
-            }
+            body = embedding_body([unique[k] for k in missing])
 
             def unpack(response, stats):
                 ordered = sorted(response.data, key=lambda x: x.index)

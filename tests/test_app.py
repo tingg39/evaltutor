@@ -26,7 +26,14 @@ def test_offline_views_and_empty_reply():
     assert not page.toggle
     assert page.session_state["current"][3] == "E003"
     assert len(page.tabs) == 4
-    assert submit(page, "Maybe seven or ten.")[1]["rules"]["feedback"]["grade"] == "needs_clarification"
+    assert (
+        submit(page, "Maybe seven or ten.")[1]["rules"]["feedback"]["grade"] == "needs_clarification"
+    )
+    assert any("Needs clarification" in info.value for info in page.info)
+    from app import guidance
+
+    prompt, answer = guidance(page.session_state["current"][0], "needs_clarification")
+    assert "?" in prompt and answer is None and "seven" not in prompt.lower()
     assert submit(page, "   ") is None
     assert page.warning
     assert submit(page, "At seven.")[3] == "E002"

@@ -9,19 +9,51 @@ import pandas as pd
 
 from .budget import USD
 from .grading import FIXED_POLICIES
-from .retrieval import recall
-from .schemas import LABELS, METHODS, cases, read_rows
+from .retrieval import Library, recall
+from .schemas import LABELS, METHODS, RESULTS, cases
 
 FAILURE = "failure"
 COLUMNS = (*LABELS, FAILURE)
 
 
-def frame(rows: list[dict], test=None) -> pd.DataFrame:
+def charges(stage, cached=False):
+    """Application hits carry original generation stats. Provider cache hits still cost money."""
+    reported = stage.get("cost_nano", 0) - 675 * stage.get("cached_tokens", 0)
+    hit = cached or "cache_ms" in stage
+    return {
+        "reported": reported,
+        "new": 0 if hit else reported,
+        "held": 0 if hit else stage.get("hold_nano", 0),
+        "missing": int(not hit and stage.get("missing_usage", False)),
+    }
+
+
+def stage_totals(df):
+    return {
+        key: int(df[key].sum())
+        for key in (
+            "new_generation_nano",
+            "new_embedding_nano",
+            "cost_nano",
+            "reported_nano",
+            "held_nano",
+            "missing_usage",
+        )
+    }
+
+
+def frame(rows: list[dict], test=None, *, validated=False) -> pd.DataFrame:
+    if not validated and any("experiment" in r for r in rows):
+        from .evaluate import validate_rows
+
+        validate_rows(rows, json.loads((RESULTS / "development.json").read_text()))
     references = {x.case_id: x for x in (cases("evaluation") if test is None else test)}
     if not rows or len({r["case_id"] for r in rows}) != len(rows):
         raise ValueError("No trials or duplicate case IDs")
     records = []
     for row in rows:
+        if row["case_id"] not in references:
+            raise ValueError("Unexpected case ID")
         case = references[row["case_id"]]
         if sorted(t["method"] for t in row["trials"]) != sorted(METHODS):
             raise ValueError("Expected one complete paired block per case")
@@ -31,9 +63,14 @@ def frame(rows: list[dict], test=None) -> pd.DataFrame:
                 raise ValueError("Invalid prediction or missing failure status")
             generation = trial.get("generation", {})
             embedding = trial.get("embedding", {})
-            cached = generation.get("cached_tokens", 0)
-            # Provider-side prompt caching is billed at $0.075 instead of $0.75 per million.
-            cost = generation.get("cost_nano", 0) - 675 * cached + embedding.get("cost_nano", 0)
+            cached = trial["source"] == "cached"
+            if trial["error"] and "request_hash" in trial and "generation" not in trial:
+                generation = {"missing_usage": True}  # legacy 503, hold not recorded in v1 rows
+            g, e = charges(generation, cached), charges(embedding, cached)
+            if cached or "cache_ms" in generation:
+                generation = {}
+            if cached or "cache_ms" in embedding:
+                embedding = {}
             records.append(
                 {
                     "case_id": case.case_id,
@@ -50,9 +87,15 @@ def frame(rows: list[dict], test=None) -> pd.DataFrame:
                     "embedding_ms": embedding.get("api_ms"),
                     "input_tokens": generation.get("input_tokens", 0),
                     "output_tokens": generation.get("output_tokens", 0),
-                    "cached_tokens": cached,
+                    "cached_tokens": generation.get("cached_tokens", 0),
                     "embedding_tokens": embedding.get("input_tokens", 0),
-                    "cost_nano": cost,
+                    "cost_nano": g["new"] + e["new"],
+                    "new_generation_nano": g["new"],
+                    "new_embedding_nano": e["new"],
+                    "reported_nano": g["reported"] + e["reported"],
+                    "held_nano": g["held"] + e["held"],
+                    "missing_usage": g["missing"] + e["missing"],
+                    "cited": (trial["feedback"] or {}).get("rule_ids", []),
                     "relevant": case.rule_ids,
                     "ranked": [h["id"] for h in trial.get("hits", [])],
                 }
@@ -95,7 +138,7 @@ def operation_metrics(part: pd.DataFrame) -> dict:
         "cache_mean_ms": mean(cached.latency_ms),
         "mixed_n": int((part.source == "mixed").sum()),
         **{
-            key: int(fresh[key].sum())
+            key: int(part[key].sum())
             for key in ("input_tokens", "output_tokens", "cached_tokens", "embedding_tokens")
         },
         "priced_n": len(priced),
@@ -103,14 +146,16 @@ def operation_metrics(part: pd.DataFrame) -> dict:
     }
 
 
-def classification(df: pd.DataFrame, draws: int = 10_000) -> tuple[dict, dict]:
+def classification(
+    df: pd.DataFrame, draws: int = 10_000, methods=METHODS, *, operations=True
+) -> tuple[dict, dict]:
     groups = sorted(df.scenario.unique())
     weights = np.random.default_rng(710).multinomial(
         len(groups), np.full(len(groups), 1 / len(groups)), size=draws
     )
     models, samples = {}, {}
     correct = df.pivot(index="case_id", columns="method", values="accurate")
-    for method in METHODS:
+    for method in methods:
         part = df[df.method == method]
         cubes = np.zeros((len(groups), 3, 4), dtype=int)
         np.add.at(
@@ -133,10 +178,10 @@ def classification(df: pd.DataFrame, draws: int = 10_000) -> tuple[dict, dict]:
             "clarification_rate": float(table[:, 2].sum() / len(part)),
             "invalid_rate": float((part.error == "invalid_output").mean()),
             "failure_rate": float(table[:, 3].sum() / len(part)),
-            **operation_metrics(part),
+            **(operation_metrics(part) if operations else {}),
         }
     pairs = {}
-    for first, second in combinations(METHODS, 2):
+    for first, second in combinations(methods, 2):
         pair = {
             "wins": int((correct[second] & ~correct[first]).sum()),
             "losses": int((~correct[second] & correct[first]).sum()),
@@ -189,9 +234,14 @@ def summarize(df: pd.DataFrame, k: int, draws=10_000) -> dict:
     }
 
 
-def retry_scores(rows: list[dict], retries: list[dict]) -> dict:
+def retry_scores(rows: list[dict], retries: list[dict], *, lock=None) -> dict:
     """Score recovered labels separately without overwriting trials or latency."""
-    df = frame(rows)
+    from .evaluate import validate_rows
+
+    if lock is None:
+        lock = json.loads((RESULTS / "development.json").read_text())
+    validate_rows(rows, lock, retries)
+    df = frame(rows, validated=True)
     failed = {
         (r["case_id"], t["method"]): t.get("request_hash")
         for r in rows
@@ -216,9 +266,12 @@ def retry_scores(rows: list[dict], retries: list[dict]) -> dict:
 
 
 def report(folder: Path, save=False) -> dict:
-    lock = json.loads((folder / "development.json").read_text(encoding="utf-8"))
-    rows = read_rows(folder / "predictions.jsonl")
-    df = frame(rows)
+    from .evaluate import read_run
+
+    lock, rows, retries = read_run(folder)
+    if save and folder.resolve() == RESULTS.resolve():
+        raise ValueError("The v1 archive is read-only")
+    df = frame(rows, validated=True)
     summary = summarize(df, lock["k"])
     if save:
         (folder / "summary.json").write_text(
@@ -234,7 +287,67 @@ def report(folder: Path, save=False) -> dict:
     clean = summary["complete_cases"]
     if clean:
         print(f"Complete cases only (n={clean['n']})", clean["paired"]["rag-few"])
-    if (folder / "recovery.jsonl").exists():
-        check = retry_scores(rows, read_rows(folder / "recovery.jsonl"))
+    if retries:
+        check = retry_scores(rows, retries, lock=lock)
         print("Separate retry sensitivity", check)
+    print("V1 run usage (nanodollars, missing holds unknown). Replay spends $0.", stage_totals(df))
+    print("Exploratory audit", audit(df))
     return summary
+
+
+def audit(df):
+    """Separate test overlap, answer decisions, evidence coverage and citation overlap."""
+    demo = {f"E{i:03}" for i in range(1, 7)}
+    complete = df[~df.case_id.isin(df.loc[df.prediction == FAILURE, "case_id"])]
+
+    def matches(part):
+        return {
+            "n": part.case_id.nunique(),
+            "families": part.scenario.nunique(),
+            "matches": part.groupby("method").accurate.sum().to_dict(),
+        }
+
+    lib = Library()
+    lib.index()
+    weights = dict.fromkeys(lib.rules, 0.0)
+    for ex in lib.examples.values():
+        for rule in ex.rule_ids:
+            weights[rule] += 1 / len(ex.rule_ids)
+    static = sorted(weights, key=lambda rule: (-weights[rule], rule))[:5]
+    items = {c.case_id: c.item for c in cases("evaluation")}
+    rag = df[df.method == "rag"]
+    hits = []
+    for r in rag.itertuples():
+        sparse = [h["id"] for h in lib.search(items[r.case_id], 5)[0]]
+        hits.append(
+            [recall(r.relevant, ranked, 5) for ranked in (FIXED_POLICIES, sparse, static, r.ranked)]
+        )
+    rules = {}
+    for rule in ("R03", "R05", "R12"):
+        relevant = [r for r in rag.itertuples() if rule in r.relevant]
+        rules[rule] = {
+            "n": len(relevant),
+            "retrieved": sum(rule in r.ranked for r in relevant),
+            "cited": sum(rule in r.cited for r in relevant),
+            "matched": sum(r.accurate for r in relevant),
+        }
+    decisions = {}
+    for method in ("zero", "few"):
+        part = df[df.method == method]
+        unclear = part[part.truth == LABELS[2]]
+        negatives = part[part.truth != LABELS[0]]
+        decisions[method] = {
+            "clarification": [int(unclear.accurate.sum()), len(unclear)],
+            "false_approval": [int((negatives.prediction == LABELS[0]).sum()), len(negatives)],
+        }
+    return {
+        "all": matches(df),
+        "excluding_reservation_demo": matches(df[~df.case_id.isin(demo)]),
+        "complete": matches(complete),
+        "decisions": decisions,
+        "static": static,
+        "mean_recall_5": dict(
+            zip(("fixed", "tfidf", "static", "dense"), np.mean(hits, axis=0).tolist())
+        ),
+        "dense_by_rule": rules,
+    }

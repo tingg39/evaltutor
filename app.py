@@ -7,9 +7,10 @@ import streamlit as st
 
 from evaltutor.api import API, Unavailable
 from evaltutor.budget import Blocked, configured_limit
+from evaltutor.evaluate import read_run
 from evaltutor.retrieval import Library
 from evaltutor.runner import grade
-from evaltutor.schemas import LABELS, METHODS, RESULTS, ROOT, Item, cases, read_rows
+from evaltutor.schemas import LABELS, METHODS, RESULTS, ROOT, Item, cases
 
 NAMES = {"rules": "Rule-based", "zero": "Zero-shot", "few": "Few-shot", "rag": "RAG"}
 GRADES = {
@@ -40,15 +41,11 @@ def table(headers, rows):
 
 
 def load():
+    lock, records, retries = read_run(RESULTS)
     test = cases("evaluation")
-    rows = {
-        row["case_id"]: {t["method"]: t for t in row["trials"]}
-        for row in read_rows(RESULTS / "predictions.jsonl")
-    }
-    lock = json.loads((RESULTS / "development.json").read_text())
+    rows = {row["case_id"]: {t["method"]: t for t in row["trials"]} for row in records}
     summary = json.loads((RESULTS / "summary.json").read_text())
-    retry_path = RESULTS / "recovery.jsonl"
-    recovery = {r["request_hash"]: r for r in read_rows(retry_path)} if retry_path.exists() else {}
+    recovery = {r["request_hash"]: r for r in retries}
     return test, rows, lock, summary, recovery
 
 
@@ -80,34 +77,42 @@ def evaluate_reply(item, live, test, rows, k):
     return item, trials, origin, ""
 
 
-def feedback_panel(item, trials, origin, recovery):
+def guidance(item, label):
+    """Only the exercise target can supply practice text. Audit output stays separate."""
+    if label is None:
+        return "We couldn't check this reply. Please try again later.", None
+    if label == "needs_clarification":
+        return "Could you give one clear answer and add any missing details?", None
+    return (
+        "Compare your final answer with this example. Try saying it in your own words.",
+        item.reference,
+    )
+
+
+def feedback_panel(item, trials, origin):
     options = [m for m in ("few", "rag", "zero", "rules") if m in trials]
     with st.container(key="judgement"):
         method = st.selectbox(
-            "Feedback from", options, format_func=NAMES.get, key=f"method-{len(options)}"
+            "Practice using", options, format_func=NAMES.get, key=f"method-{len(options)}"
         )
-        trial = trials[method]
-        answer = trial["feedback"]
+        answer = trials[method]["feedback"]
+        label = answer["grade"] if answer else None
+        message, practice = guidance(item, label)
         if not answer:
-            st.warning("No valid grade was returned. This is a system failure.")
-            retry = recovery.get(trial.get("request_hash"))
-            if retry and retry["feedback"]:
-                html(f'<div class="micro">Separate retry</div>{status(retry["feedback"]["grade"])}')
+            st.warning("System failure. " + message)
             return
-        source = origin if origin == "Saved benchmark" else trial["source"].capitalize()
-        accepted = answer["grade"] == "correct"
-        # A plausible model rewrite can faithfully preserve the learner's wrong answer.
-        suggestion = answer["suggestion"] if accepted else item.reference
-        title = "Try saying" if accepted else "Practice the reference"
         html(
-            f'<div class="micro">{source}</div>'
-            f"{status(answer['grade'], True)}"
-            f'<div class="reason">{escape(answer["explanation"])}</div>'
-            '<div class="line"></div><div class="micro">What you meant</div>'
-            f'<div class="reason">{escape(answer["intent"])}</div>'
-            f'<div class="line"></div><div class="micro">{title}</div>'
-            f'<div class="correction">“{escape(suggestion)}”</div>'
+            f'<div class="micro">{escape(origin)} · Practice</div>'
+            f'<div class="reason">{escape(message)}</div>'
         )
+        if practice:
+            html(
+                '<div class="line"></div><div class="micro">Exercise target</div>'
+                f'<div class="correction">“{escape(practice)}”</div>'
+            )
+        else:
+            st.info("Needs clarification · Edit your reply and try again.")
+        st.caption("Open Compare for the original, unverified grades.")
 
 
 def preview(item):
@@ -119,8 +124,10 @@ def preview(item):
 
 
 def compare(item, trials, origin):
+    st.caption("Audit view · These are unverified judgments. Suggestions may contradict the exercise.")
     preview(item)
     if "rag" not in trials:
+        st.json(trials["rules"]["feedback"])
         st.info(
             "Custom offline replies use the matcher only. Select a saved example for all four grades."
         )
@@ -148,10 +155,7 @@ def compare(item, trials, origin):
         )
     html('<div class="compare">' + "".join(blocks) + "</div>")
     with st.expander("Inspect the original structured feedback"):
-        st.caption(
-            "Raw suggestions can preserve a wrong detail. The practice view uses the reference "
-            "after an incorrect or unclear answer."
-        )
+        st.caption("These model outputs are shown verbatim for inspection only.")
         st.json({NAMES[m]: trials[m]["feedback"] or {"failure": trials[m]["error"]} for m in METHODS})
 
 
@@ -207,7 +211,9 @@ def evidence(item, trials, reference):
 
 
 def paired_view(summary):
-    metric = st.radio("Metric", ["Macro-F1", "Accuracy"], horizontal=True, label_visibility="collapsed")
+    metric = st.radio(
+        "Metric", ["Macro-F1", "Accuracy"], horizontal=True, label_visibility="collapsed"
+    )
     key = {"Macro-F1": "macro_f1", "Accuracy": "accuracy"}[metric]
     data = summary["paired"]
     if summary["complete_cases"] and st.checkbox("Only cases with four valid grades"):
@@ -240,9 +246,9 @@ def paired_view(summary):
 def benchmark(test, rows, lock, summary, recovery):
     models, contrast = summary["models"], summary["paired"]["rag-few"]
     html(
-        f'<div class="lead">{summary["n"]} held-out replies · {summary["families"]} scenarios</div>'
-        '<div class="muted">Saved results on synthetic examples with provisional labels. '
-        "Each approach saw the same replies.</div>"
+        f'<div class="lead">{summary["n"]} synthetic replies · {summary["families"]} scenarios</div>'
+        '<div class="muted">V1 first attempts against provisional labels. '
+        "E001–E006 are reservation demos also used in regression tests.</div>"
     )
     table(
         [
@@ -286,9 +292,11 @@ def benchmark(test, rows, lock, summary, recovery):
     if clean:
         failures = len(summary["complete_cases"]["excluded"])
         effect = clean["paired"]["rag-few"]["macro_f1"]
+        fixed, dense = (round(clean["models"][m]["accuracy"] * clean["n"]) for m in ("few", "rag"))
         st.caption(
             f"On the {clean['n']} cases with four valid grades, the macro-F1 difference "
-            f"was {effect:+.3f}. System failures affected {failures} cases."
+            f"was {effect:+.3f}. Few-shot matched {fixed}, RAG matched {dense}. "
+            f"System failures affected {failures} cases."
         )
     views = ["Paired effects", "Error cases", "By category", "By grade", "Retrieval"] + (
         ["Retries"] if recovery else []
@@ -298,6 +306,15 @@ def benchmark(test, rows, lock, summary, recovery):
     )
     if view == "Paired effects":
         paired_view(summary)
+        others = [c for c in test if c.scenario != "Dinner reservation"]
+        counts = [
+            sum((rows[c.case_id][m]["feedback"] or {}).get("grade") == c.expected for c in others)
+            for m in METHODS
+        ]
+        st.caption(
+            f"Retrospective check excluding the six demos ({len(others)} replies). "
+            + " · ".join(f"{NAMES[m]} {n}/{len(others)}" for m, n in zip(METHODS, counts))
+        )
     elif view == "By category":
         table(
             ["Category", "N", *NAMES.values(), f"Recall@{lock['k']}"],
@@ -328,7 +345,12 @@ def benchmark(test, rows, lock, summary, recovery):
                 "Recall",
             ],
             [
-                [GRADES[label], *s["confusion"][i], f"{s['precision'][i]:.1%}", f"{s['recall'][i]:.1%}"]
+                [
+                    GRADES[label],
+                    *s["confusion"][i],
+                    f"{s['precision'][i]:.1%}",
+                    f"{s['recall'][i]:.1%}",
+                ]
                 for i, label in enumerate(LABELS)
             ],
         )
@@ -412,7 +434,11 @@ def benchmark(test, rows, lock, summary, recovery):
 def main():
     st.set_page_config(page_title="EvalTutor • English feedback", layout="wide")
     st.html(ROOT / ".streamlit" / "style.css")
-    test, rows, lock, summary, recovery = load()
+    try:
+        test, rows, lock, summary, recovery = load()
+    except (OSError, ValueError):
+        st.error("The saved run failed validation. Restore the original v1 files before use.")
+        return
     try:
         configured_limit()
         enabled = True
@@ -451,10 +477,9 @@ def main():
                 state.choice = choice.case_id
                 state.reply = choice.response
                 state.current = evaluate_reply(choice.item, False, test, rows, lock["k"])
-            html(
-                f'<div class="question">{escape(choice.question)}</div>'
-                f'<div class="target"><span class="micro">Reference</span>{escape(choice.reference)}</div>'
-            )
+            html(f'<div class="question">{escape(choice.question)}</div>')
+            if choice.scenario == "Dinner reservation":
+                st.caption("Reservation demo · also used in regression tests")
             with st.form("grade", border=False):
                 reply = st.text_area("Learner reply", key="reply", max_chars=500, height=106)
                 submit = st.form_submit_button("Evaluate reply", type="primary", width="stretch")
@@ -483,16 +508,7 @@ def main():
         if state.current:
             item, trials, origin, case_id = state.current
             with feedback_col:
-                feedback_panel(item, trials, origin, recovery)
-            html(
-                '<div class="run muted">'
-                + "".join(
-                    f"<span><b>{NAMES[m]}</b> {status((trials[m]['feedback'] or {}).get('grade', 'failure'))}</span>"
-                    for m in METHODS
-                    if m in trials
-                )
-                + "</div>"
-            )
+                feedback_panel(item, trials, origin)
     if state.current:
         with comparison:
             compare(item, trials, origin)

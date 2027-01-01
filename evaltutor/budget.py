@@ -1,5 +1,6 @@
 """SQLite serializes concurrent spend reservations. Unresolved calls retain the full hold."""
 
+import hashlib
 import json
 import os
 import re
@@ -62,9 +63,51 @@ class Budget:
     def __init__(self, path: Path = LEDGER, cap: int = TARGET):
         self.path = path
         self.cap = min(cap, LIMIT)
+        self.anchor = None
+
+    @classmethod
+    def study(cls, path=LEDGER):
+        """Require the private, one-time checkpoint. A fresh clone cannot start a live study."""
+        checkpoint = path.with_name("et48-limit.json")
+        if not path.is_file() or not checkpoint.is_file():
+            raise Blocked("Original ledger and ET48 checkpoint required")
+        anchor = json.loads(checkpoint.read_text())
+        budget = cls(path, min(TARGET, anchor["cap"]))
+        budget.anchor = anchor
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            budget.verify_history(db)
+        return budget
+
+    def verify_history(self, db):
+        a = self.anchor
+        rows = db.execute(
+            "SELECT operation,reserved,estimated FROM calls ORDER BY rowid LIMIT ?", (a["count"],)
+        ).fetchall()
+        encoded = json.dumps(rows, separators=(",", ":")).encode()
+        if (
+            not rows
+            or len(rows) != a["count"]
+            or hashlib.sha256(encoded).hexdigest() != a["history"]
+            or sum(e or 0 for _, _, e in rows) != a["spent"]
+            or sum(r for _, r, e in rows if e is None) != a["holds"]
+            or not 0 < a["cap"] <= min(TARGET, LIMIT, a["spent"] + a["holds"] + 250_000_000)
+        ):
+            raise Blocked("Original ledger history or study limit changed")
+        return a["cap"]
 
     @contextmanager
     def database(self):
+        if self.anchor is not None:
+            # mode=rw fails closed even if the original disappears between calls.
+            with (
+                closing(
+                    sqlite3.connect(self.path.resolve().as_uri() + "?mode=rw", uri=True, timeout=10)
+                ) as db,
+                db,
+            ):
+                db.execute("PRAGMA synchronous = FULL")
+                yield db
+            return
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
             db.execute("PRAGMA synchronous = FULL")
@@ -87,6 +130,13 @@ class Budget:
             raise Blocked("Invalid reservation or over budget")
         with self.database() as db:
             db.execute("BEGIN IMMEDIATE")
+            if self.anchor is not None:
+                cap = min(cap, self.verify_history(db))
+                db.execute("CREATE TABLE IF NOT EXISTS et48 (id INTEGER PRIMARY KEY, anchor TEXT)")
+                frozen = json.dumps(self.anchor, sort_keys=True)
+                db.execute("INSERT OR IGNORE INTO et48 VALUES (1,?)", (frozen,))
+                if db.execute("SELECT anchor FROM et48 WHERE id=1").fetchone()[0] != frozen:
+                    raise Blocked("Study allowance cannot be reset")
             if (
                 previous
                 and not db.execute(

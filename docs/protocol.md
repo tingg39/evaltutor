@@ -1,58 +1,131 @@
-# Grading experiment
+# How to reproduce the decision
 
-The decision is whether retrieving examples and policies adds value over a fixed prompt. The primary contrast is **RAG minus few-shot macro-F1**. Treat a small or uncertain quality gain cautiously, especially if false rejections, cost or latency rise. Also compare each with zero-shot and deterministic matching.
-
-## What is fixed before scoring
-
-- Thirty development replies in 10 scenario families supply examples and the retrieval configuration. Ninety held-out replies come from 29 other families. Labels and relevant policy IDs are provisional synthetic annotations. No human adjudication was performed.
-- Each request receives only a question, target and reply. Compare a normalized matcher, zero-shot, a fixed prompt and retrieval. The three model arms share GPT-5.4 mini, the same instructions and output schema, no reasoning effort, temperature 0 and a 192-token output cap. Only the added context changes. The fixed order of rules is R03, R05, R09, R04, R10. Examples D005, D010 and D007 supply one of each outcome.
-- Index each of 12 policies by title and text and each development example by question, target and reply. Embed with `text-embedding-3-small` at 256 dimensions. Rank both pools separately by cosine similarity. Add labels and rationales to the selected examples only after ranking. Retrieve three examples and the same number of policies as the fixed prompt. Measure actual input tokens because lengths differ.
-- Choose the smallest of 1, 3 or 5 policies reaching 80% mean development Recall@K. Otherwise maximize recall, breaking ties toward smaller k. Freeze the choice in `results/development.json`. Recall for a case is the fraction of its annotated policy IDs found in the first k policies. Examples have no relevance labels. Development cases cannot retrieve examples from their own family.
-- Use seed 710 for shuffled rounds of one case per family and randomized method order within cases. Send requests sequentially. A budget stop leaves paired blocks only. No held-out tuning, majority voting or selective retries of wrong grades.
-
-## How to read the scores
-
-Accuracy uses all attempted cases. Each of the three classes contributes equally to macro-F1. Per-class precision divides true positives by predicted positives, recall by actual positives. Undefined classification ratios count as zero. A system failure adds a miss to the actual class, never a learner grade. Report invalid outputs and total failures separately. Confusion rows are actual classes and columns are predictions plus failure.
-
-False acceptance divides predicted correct on the two other classes by all non-correct references. False rejection divides predicted incorrect on correct references by all correct references. A clarification on a correct answer is a miss but not an explicit rejection. Clarification, invalid output and system failure rates use all attempted cases.
-
-Resample whole scenario families with replacement 10,000 times, using identical draws across methods. Use the 2.5th and 97.5th percentiles of paired differences. These intervals describe uncertainty over this scenario mix. They exclude annotation error and run-to-run model variability. Error slices are descriptive. Single small categories do not establish a general advantage.
-
-Measure end-to-end elapsed time per response, including the RAG query embedding, ranking, request, parsing and local bookkeeping. Summarize provider calls separately from local cache reads. Amortize neither index creation nor development probes into marginal cost per 1,000. Use observed token counts and standard prices, separating input cached by the provider from application cache hits. The estimates can differ from an invoice. Latency is specific to one sequential run.
-
-## Replaying the saved run
-
-`python -m evaltutor.evaluate` reads the primary rows, recomputes the metrics and prints two sensitivity analyses. The first keeps only the 88 cases with all four grades. The second uses the [two separate retry records](../results/recovery.jsonl) for the two HTTP 503 responses. All original grades, elapsed durations and failure labels remain in [the first-attempt file](../results/predictions.jsonl). The dashboard defaults to the first attempts. No other grades were resampled.
-
-The held-out references comprise 32 correct, 35 incorrect and 23 unclear answers. The model snapshot returned by the API was `gpt-5.4-mini-2026-03-17`. Responses use the three fields in `Item`. Examples come from the development split. Rule citations must belong to the supplied set. Citations establish availability. They do not prove which policy caused a decision.
-
-| Approach | Grading input | Grading output | Query embedding | Priced grades | Service failures |
-|---|---:|---:|---:|---:|---:|
-| Zero-shot | 22,039 | 5,471 | 0 | 89 | 1 |
-| Few-shot | 51,001 | 5,567 | 0 | 90 | 0 |
-| RAG | 49,635 | 5,699 | 2,332 | 89 | 1 |
-
-Token counts above include every first attempt with usage. The RAG query total includes the successful embedding for a failed grade. Marginal cost averages only rows with grading usage, including their query when applicable. Pricing uses USD per million tokens at the standard tier. GPT-5.4 mini costs $0.75 for input, $0.075 for provider-cached input and $4.50 for output. Embeddings cost $0.02. No provider-cached input tokens were reported. Indexing 42 documents took 1,116 embedding tokens. Prices were cross-checked against the OpenAI entries in the `genai-prices` 0.4.2 and `litellm` 1.116.0 catalogs. Check [OpenAI pricing](https://developers.openai.com/api/docs/pricing) before a future live run.
-
-Cached application responses have separate timings. They contribute no new request cost. The saved live trials contain no application cache hits. The UI replays the files directly. Offline custom queries use character TF-IDF over the same documents for illustration. They do not reproduce dense retrieval.
-
-## Optional live experiment
-
-Use synthetic replies only. The application reads process variables. `.env.example` documents the names and is never loaded. Provide `OPENAI_API_KEY` through your environment's secret manager. Verify available credit separately. The local guard cannot inspect account billing.
+From the project root in the [README environment](../README.md), these commands work with no key. The frozen records contain synthetic text and timings. Replaying them makes zero requests.
 
 ```bash
-export EVALTUTOR_LIVE=1
-export EVALTUTOR_MAX_COST_USD=1.00
-python -m evaltutor.preflight
-python -m evaltutor.evaluate --live --development --output .evaltutor/run
-python -m evaltutor.evaluate --live --output .evaltutor/run --limit 3
-python -m evaltutor.evaluate --live --output .evaltutor/run
+sha256sum -c docs/v1.sha256                 # Linux
+python -m evaltutor.evaluate                # Original report, sensitivities and policy audit
+python -m evaltutor.evaluate --development  # Local character TF-IDF on development
+python -m evaltutor.challenge --dry-run     # Verify the design and reproduce the budget plan
+python -m evaltutor.challenge               # Verify and score the sealed ET48 run
+python -m pytest -q
 ```
 
-The final command resumes the same run up to 90 cases. It skips completed blocks. An interrupted API run can be summarized with `python -m evaltutor.evaluate --output .evaltutor/run`. If a grading endpoint returned HTTP 503, use `python -m evaltutor.evaluate --live --retry-503 --output .evaltutor/run` for one separate check, then run the offline summary. The retry requires the same ledger, saved prompt hash and original evidence. Rerunning the summary never spends money. A new live run may produce different results.
+## V1 · Does a fixed prompt suffice?
 
-The CLI and Streamlit share a SQLite [ledger](../evaltutor/budget.py) in `.evaltutor/budget.sqlite3`. It applies the lower of the configured cap, $1.00 and a $0.59 operating ceiling. The transport reserves one token per serialized byte plus 512 tokens of overhead and the maximum output. It commits the reservation before sending. Usage replaces a hold only after the model and token counts are validated. Timeouts and unpriced failures keep the hold. SDK retries are disabled. A short rate limit allows at most one retry with its own reservation.
+Thirty development replies across 10 scenario families supplied worked examples and policy selection. The [original 90 replies](../data/evaluation.jsonl) span 29 other families and 15 error categories. **E001–E006 are reservation demo and regression cases also exercised by tests.** Treat the original 90 as a benchmark with known examples. A retrospective check excludes that entire family. It cannot turn a previously reviewed benchmark into a fresh test.
 
-Cache keys include the full graded request or the embedding text, model and dimension. The cache may contain synthetic model text and vectors. Keep this directory private and intact. Removing it or working from another copy loses that checkout's local history. It cannot enforce a cap on unrelated clients or guarantee promotional credit coverage.
+The deterministic matcher normalizes a final answer. All three model approaches use the same [task, renderer, schema and request settings](../evaltutor/grading.py). Zero-shot gets no additional guidance. The fixed prompt supplies policies R03, R05, R09, R04, R10 and examples D005, D010, D007 in that order. RAG chooses both lists. The fixed prompt matched 22/23 clarification labels versus 13/23 zero-shot, with 1/58 versus 3/58 false approvals. Adding examples **and** policies changed the comparison. Neither intervention alone gets credit for that gain.
 
-The live Streamlit toggle also requires an explicit form submission. It always reuses bundled examples. A new reply can trigger three model calls, one query embedding and a one-time index build. Unset `EVALTUTOR_LIVE` to disable live requests.
+Each of 12 policies is indexed by title and text. Each development case is indexed by question, reference and reply. Grade and rationale are rendered only after selection. The query uses the same three fields. Rank by NumPy cosine similarity with stable ties, separately for policies and examples. Development search excludes same-family examples. Dense embeddings use `text-embedding-3-small` at 256 dimensions. Development mean policy recall at 1, 3 and 5 was 25.0%, 48.3% and 63.3%. None reached the 80% target, so the highest recall won, with ties going to smaller k. [The original selection](../results/development.json) fixes k at five plus three examples.
+
+Seed 710 interleaves one case per active family and shuffles methods within cases. [First attempts](../results/predictions.jsonl) stay primary. A zero-shot HTTP 503 on E021 and a RAG HTTP 503 on E090 are misses with no learner grade. These two checks answer different questions.
+
+- Removing all incomplete cases leaves 88, including the demos. Fixed and RAG each matched 84/88.
+- Keeping the failures and excluding only the demos leaves 84 replies across 28 families. Matches in rules, zero, fixed and RAG order are 46, 73, 80 and 79.
+
+[Separate retries](../results/recovery.jsonl) bring fixed and RAG to 86/90 each in a third analysis. They never replace first attempts. The original [summary](../results/summary.json) stays intact. The checksums at audited revision `22ab536`, development fingerprint, seeded block order, original experiment hash, rendered request hashes, evidence and retry links constrain replay. Interrupted runs outside the archive must be exact prefixes of the planned blocks.
+
+### Exploratory retrieval audit
+
+For each reply compute the fraction of its annotated policy IDs among five supplied policies, then average across 90 replies. No demonstration relevance labels exist. A static list gives each development reply one vote divided equally across its annotated IDs. Rank by total vote, then ascending ID. Its five are R09, R10, R08, R01 and R05. The sparse comparison fits character TF-IDF (`char_wb`, 3–5) once on the same 42 documents. Replaying the dense arm uses saved hits.
+
+| Selector | Mean policy Recall@5 |
+|---|---:|
+| Original fixed order | 47.2% |
+| Character TF-IDF | 50.6% |
+| Development-weighted static list | 54.4% |
+| Dense retrieval | 56.7% |
+
+Only fixed and dense received grading calls in this comparison. The other two are coverage checks. In the next table each denominator counts replies annotated with that rule. A citation counts when the output names that specific ID. Matching the grade is measured independently on the same replies. A missing output contributes no citation or match.
+
+| Rule | Retrieved | Cited | Grade matched |
+|---|---:|---:|---:|
+| R03 · self-correction | 1/9 | 1/9 | 8/9 |
+| R05 · missing information | 2/11 | 2/11 | 10/11 |
+| R12 · contradiction | 0/9 | 0/9 | 8/9 |
+
+E020 illustrates the distinction. RAG retrieved R08 first and cited it, yet accepted 8 am for 8:30 am. On E070 it missed R03, cited R04 and R09 and still rejected Thursday for Tuesday. Neither citations nor agreement establish that a policy caused the decision.
+
+## V2 · What changes when only one list is retrieved?
+
+The supplied **ET48** challenge was authored with AI after the v1 review. These 24 designed pairs stress known weaknesses. They are deliberately selected, synthetic and provisionally labeled. No examples were added to the index. Do not pool the studies or tune on ET48.
+
+[The frozen manifest](../results/v2/manifest.json) binds file hashes, task renderer, model and snapshot, embedding dimensions, selection, order, seed, token prices and scoring. Only [blind inputs](../data/v2/blind_inputs.jsonl) become `Item` objects. The scheduler uses only opaque pair membership. The labels file is hashed as bytes before inference. Its annotations and the design rationales are kept out of requests and ranking. Each query is embedded and ranked once for B, C and D. Ordered hits give rank within each pool. Original instructions, schema, output cap of 192, temperature 0, reasoning effort none and standard tier remain fixed.
+
+| Arm | Policies | Examples |
+|---|---|---|
+| A | Fixed five | Fixed three |
+| B | Dense top five | Fixed three |
+| C | Fixed five | Dense top three |
+| D | Dense top five | Dense top three |
+| E | All twelve in file order | Fixed three |
+
+Seed 710 shuffles pairs, then independently shuffles A–D for each reply. E was included by a budget rule before any outputs. It runs in a second pass after all A–D blocks, in the same pair order. Time or service changes could affect this exploratory comparison. No grades determine scheduling. Identical requests reuse the local cache and give no independent replication.
+
+Predictions are checkpointed atomically after every search and grade. The stored sequence must be a prefix of the manifest, with matching request hashes, selections and snapshot. A completed sequence is sealed before any scoring join. The digest detects accidental changes, without providing a signature of provenance. A partial sequence is resumable but remains unscored. A missing original database, changed history, unresolved duplicate, model drift or insufficient block headroom prevents further calls.
+
+### Scoring and uncertainty
+
+Primary v2 contrast **D minus A macro-F1** uses first attempts. Each of 10,000 paired bootstrap draws resamples 24 whole pairs with replacement, preserving both replies and identical weights across arms. V1 uses whole scenario families instead. Report 2.5th and 97.5th percentiles. Each win or loss counts a reply where only one arm matched. A tie includes two misses. Score a pair only if both replies match, separately for 18 changes and 6 invariances. B−A and D−C vary policy selection. C−A and D−B vary example selection. These exploratory contrasts include ordering and content effects. E−A also changes prompt length.
+
+Accuracy divides matches by all attempted replies. Macro-F1 is the unweighted mean of three class F1 scores. Failures are false negatives for the reference class, separate from explicit learner errors. Undefined class ratios contribute zero. Precision uses predicted class totals, recall uses reference totals. False approvals divide predictions of correct on either non-correct class by those two reference classes combined. Explicit false rejections divide incorrect predictions on correct answers by all correct references. Clarification recall divides matched clarifications by reference clarifications. Clarification frequency, invalid outputs and failures use all attempts. The intervals describe case mix under these annotations. They omit label uncertainty, run-to-run variability and real product outcomes.
+
+### Observed ET48 results
+
+All five arms graded all 48 replies with no service or validation failures. The classes each have 16 replies. Each numerator in the final two columns requires **both** grades in the pair to match. Every invariance pair passed, so the differences all come from changes.
+
+| Arm | False approvals | Explicit false rejections | Clarification recall | Change | Preserve |
+|---|---:|---:|---:|---:|---:|
+| A | 0/32 | 1/16 | 16/16 | 16/18 | 6/6 |
+| B | 0/32 | 0/16 | 16/16 | 15/18 | 6/6 |
+| C | 1/32 | 0/16 | 15/16 | 17/18 | 6/6 |
+| D | 1/32 | 0/16 | 15/16 | 15/18 | 6/6 |
+| E | 0/32 | 0/16 | 16/16 | 17/18 | 6/6 |
+
+| Contrast | Macro-F1 difference | Paired 95% interval | Wins / losses / ties |
+|---|---:|---:|---:|
+| **D−A** | **−.021** | **[−.118, +.069]** | **2 / 3 / 43** |
+| B−A | −.021 | [−.100, +.047] | 1 / 2 / 45 |
+| D−C | −.042 | [−.109, .000] | 0 / 2 / 46 |
+| C−A | +.021 | [−.045, +.096] | 2 / 1 / 45 |
+| D−B | +.0004 | [−.060, +.061] | 1 / 1 / 46 |
+| E−A | +.021 | [.000, +.069] | 1 / 0 / 47 |
+
+D helped on X016 and X018 but missed X032, X033 and X039 where A matched. In X018, “Green. I'll check the fabric.” contradicts the blue linen target. A and E focused on the missing fabric and asked a follow-up. C and D recognized the wrong color. These few examples cannot isolate why the models made their decisions. No corrections for multiple exploratory comparisons were made.
+
+All 240 grades used `gpt-5.4-mini-2026-03-17`. The original 42-document index came from cache. The 48 fresh queries used 1,290 tokens ($0.00002580 combined). No identical generation requests were reused. The metered total for ET48 was **$0.17929605** with zero new holds. Each hypothetical standalone deployment of B, C or D includes the query cost once per item.
+
+| Arm | Input tokens | Output tokens | Mean generation step | Estimated standalone mean / p95 |
+|---|---:|---:|---:|---:|
+| A | 27,235 | 3,031 | 983 ms | 983 / 1,289 ms |
+| B | 27,092 | 3,054 | 933 ms | 1,208 / 1,526 ms |
+| C | 26,835 | 3,048 | 932 ms | 1,207 / 1,551 ms |
+| D | 26,692 | 3,143 | 959 ms | 1,234 / 1,881 ms |
+| E | 38,899 | 3,103 | 1,039 ms | 1,039 / 1,456 ms |
+
+### Optional private review
+
+Use one or two independently completed exports from the supplied review form, kept outside Git. Only run the following on a sealed study. Omit the second flag for a single review.
+
+```bash
+python -m evaltutor.challenge --review /private/one/ET48_review.json --review /private/two/ET48_review.json
+```
+
+Each ET48-v1 export must list all 48 IDs once and declare the count of non-null valid grades. Each review is scored on its graded IDs only. Pair counts require both grades. The two-export comparison uses shared graded IDs, raw pre-adjudication agreement, disagreement IDs and Cohen’s kappa when defined. Output goes to the terminal. Notes are ignored. File structure cannot prove reviewer identity, independence or human validation.
+
+## Latency, costs and the spending gate
+
+V1 reports mean and p95 elapsed time of cold trials including failures. Historical marginal cost per 1,000 uses trials with reported generation usage plus their own embedding cost, excluding index creation. The independent stage totals include an embedding even if grading failed. Local cache hits retain available original usage for audit and incur zero new cost. Mixed trials count only fresh stages and stay out of cold latency. Provider-cached tokens use the discounted rate in the usage report. The private ledger conservatively charges the full input rate.
+
+For ET48, total paid usage counts each shared lookup once. Each arm’s standalone latency estimate adds lookup and ranking time to B, C and D separately. The observed generation step already has the supplied context. Application cache hits are excluded from cold latency. These timings describe one sequential run and omit initial index creation. Estimates use the confirmed standard prices per million tokens for GPT-5.4 mini ($0.75 input, $0.075 provider-cached input, $4.50 output) and embeddings ($0.02). Verify [prices](https://developers.openai.com/api/docs/pricing) before any authorized resume.
+
+The dry run plans 600 input and 70 output tokens for each A–D call, 900 and 70 for E, 30 per query and 1,116 for a cold index. The estimate is $0.19445. E required $0.21261 in available headroom after rounding up. The threshold takes the larger of the A–D estimate plus the largest A–D block and the full estimate plus the largest E block, including retry allowances. Each reservation bounds input by serialized UTF-8 bytes plus 512 and includes maximum output. All first attempts at their individual bounds would cost $0.913. The plan therefore checks affordability one pair at a time, including the maximum one short rate-limit retry per request. This permits safe early termination. Each call reserves within SQLite before transport and keeps unresolved holds. The original index is cached.
+
+The private starting checkpoint fixes an additional $0.25 at most. The atomic cap is also bounded by the configured limit, $0.59 operating ceiling and $1 hard limit. No checkout can infer an account balance from these numbers. Use only the original workspace with its existing ledger and secret, original live opt-in, verified model access and pricing, unexpired eligible credits covering the study above the protected $20 reserve and cash fallback disabled. Never put credentials in Git. For an interrupted run only, after rechecking every condition, the resume command is
+
+```bash
+python -m evaltutor.challenge --live --confirmed-credit --confirmed-access-pricing
+```
+
+A sealed run sends no requests. The offline commands need neither a ledger nor credentials. No paid v1 rerun is needed.

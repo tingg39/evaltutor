@@ -1,0 +1,87 @@
+/* Keep the reading area narrow enough for short answers and side-by-side grading. */
+[data-testid="stMainBlockContainer"] {max-width: 1180px; padding: 2.35rem 3rem 4.5rem}
+[data-testid="stHeader"] {height:0; background:transparent}
+[data-testid="stToolbar"] {right: .4rem; top: .12rem}
+.stTabs [role=tablist] {gap: 2.05rem; margin-bottom: .95rem}
+.stTabs [role=tab] {height: 3rem; padding: 0 0 .32rem}
+.stTabs [role=tab] p {font-size: 1.02rem; font-weight: 550}
+.stTabs .react-aria-SelectionIndicator {height: 2.5px}
+[data-testid="stWidgetLabel"] p {font-size:.9rem; font-weight:600; color:#334d4b}
+[data-testid="stTextArea"] textarea {font-size:1.15rem; line-height:1.5; background:#fff; padding:.8rem 1rem}
+[data-testid="stForm"] {padding: 0; border: none}
+[data-testid="stBaseButton-primaryFormSubmit"] {min-height:2.8rem; font-weight:600}
+.st-key-judgement {background:#f1f5f1; border:1px solid #d9e4dc; padding:1.55rem 1.7rem; border-radius:1.1rem}
+.et {line-height:1.5; overflow-wrap:anywhere; color:#192f30}
+.et .brand {font-size:1.7rem; letter-spacing:-.08rem; font-weight:740; display:flex; align-items:center; gap:.65rem}
+.et .brand small {font-size:.95rem; color:#58716b; font-weight:450; letter-spacing:0; padding-left:1rem; margin-left:.45rem; border-left:1px solid #cfd9d3}
+.et .micro {font-weight:650; color:#45655d; text-transform:uppercase; letter-spacing:.105em; font-size:.74rem}
+.et .question {font-family:Georgia,'Liberation Serif',serif; font-size:2.05rem; line-height:1.16; margin:.55rem 0 1rem; letter-spacing:-.04rem; text-wrap:balance}
+.et .muted {color:#526b66; font-size:.96rem}
+.et .target {font-size:1.06rem; margin-bottom:.65rem}
+.et .target span {margin-right:.65rem}
+.et .status {display:inline-flex; gap:.45rem; align-items:center; font-size:.91rem; font-weight:650; color:#196554; background:#e1f0e7; border-radius:1rem; padding:.23rem .75rem}
+.et .incorrect {color:#963f29; background:#fcebe4}
+.et .needs_clarification {color:#805000; background:#fcefcf}
+.et .failure {color:#495256; background:#ebeeef}
+.et .grade {font-size:1.85rem; padding:0; background:none; letter-spacing:-.045rem}
+.et .reason {margin-top:.45rem; font-size:1.08rem; line-height:1.5}
+.et .correction {font-family:Georgia,'Liberation Serif',serif; font-size:1.38rem; margin:.3rem 0 0}
+.et .line {border-top:1px solid #ceddd4; margin:1.12rem 0}
+.et .lead {font-size:1.42rem; font-weight:650; letter-spacing:-.03rem; margin:0 0 .35rem}
+.et .snippet {border-left:3px solid #81ada0; padding-left:1rem; margin:.8rem 0 1.25rem}
+.et .compare {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border-block:1px solid #d9e1dc; margin-top:.85rem}
+.et .method {padding:1.25rem 1.1rem 1.35rem; border-right:1px solid #d9e1dc; font-size:.98rem}
+.et .method:first-child {padding-left:0}
+.et .method:last-child {border:0}
+.et .method .status {margin:.9rem 0 .5rem}
+.et .method p {font-size:1rem; margin-bottom:.8rem}
+.et .section {margin:1.15rem 0 .75rem; font-size:1.2rem; font-weight:650}
+.et .evidence {padding:1rem 0; border-top:1px solid #d9e1dc; line-height:1.55}
+.et .score {float:right; font-variant-numeric:tabular-nums; color:#196554; font-weight:600}
+.et .id {font-size:.84rem; color:#41655c; font-weight:600; margin-right:.6rem}
+.et .cited {font-size:.8rem; padding:.1rem .4rem; border-radius:.25rem; margin-left:.55rem; background:#e1f0e7; color:#196554}
+.et .run {display:flex; gap:2.25rem; align-items:center; flex-wrap:wrap; padding-top:1.05rem; margin-top:1.15rem; border-top:1px solid #d9e1dc}
+.et .run b {margin-right:.35rem; font-size:1.05rem}
+.et .table {overflow-x:auto; margin:.8rem 0}
+.et table {font-variant-numeric:tabular-nums; width:100%; border-collapse:collapse; font-size:.97rem; white-space:nowrap}
+.et .table th,.et .table td {padding:.68rem .8rem; border:none; border-bottom:1px solid #dbe3dd; text-align:right}
+.et .table th:first-child,.et .table td:first-child {text-align:left; font-weight:600}
+.et .table th {background:#eaf1ec; color:#36574e; font-size:.86rem}
+.et .table tr:last-child td {border-bottom:0}
+.et .note {padding:.85rem 1.05rem; border-left:3px solid #24715f; background:#eff5ef; margin-top:.65rem}
+@media(max-width:850px) {
+ [data-testid="stMainBlockContainer"] {padding:2.1rem 1.3rem}
+ .et .brand small {display:none}
+ .et .question {font-size:1.75rem}
+ .et .compare {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .et .method {padding:1rem .6rem; border-right:0}
+ .et .run {gap:1rem}
+ .stTabs [role=tablist] {gap:1.2rem}
+ .st-key-judgement {padding:1.1rem}
+}
+@media(max-width:480px) {
+ .et .compare {grid-template-columns:1fr}
+ .et .method {border-bottom:1px solid #d9e1dc; padding: 1rem 0}
+ .stTabs [role=tab] p {font-size:.9rem}
+}
+.et .masthead {display:flex; align-items:center; justify-content:space-between}
+.et .mark {width:2.1rem; height:1.88rem; background:#116758; border-radius:.58rem; position:relative; margin-right:.1rem}
+.et .mark::after {content:''; display:block; width:1.02rem; height:.52rem; transform:rotate(-45deg); position:absolute; left:.54rem; top:.54rem; border:solid #fff; border-width:0 0 .18rem .18rem}
+.et .mark::before {content:''; position:absolute; left:.32rem; top:1.7rem; border:solid transparent; border-width:.45rem .5rem 0 0; border-top-color:#116758}
+.et .offline {display:flex; align-items:center; gap:.5rem; color:#516761; font-size:.92rem}
+.et .offline::before {content:''; width:.5rem; height:.5rem; border-radius:50%; background:#56866d}
+[data-testid="stTextAreaRootElement"] {background:white}
+[data-testid="stBaseButton-primaryFormSubmit"] p {font-size:1.04rem; font-weight:600}
+.et .pair {display:grid; grid-template-columns: 10rem 1fr 13rem; gap:2rem; align-items:center; font-size:.95rem; padding:.55rem .1rem; font-variant-numeric:tabular-nums}
+.et .pair div:last-child {text-align:right}
+.et .axis {height:1.55rem; position:relative}
+.et .axis:before {content:''; position:absolute; top:50%; width:100%; height:1px; background:#d2dfd9}
+.et .axis:after {content:''; position:absolute; left:50%; height:100%; border-left:1px dashed #6c7972}
+.et .axis i {position:absolute; top:calc(50% - 1.5px); height:3px; background:#197362}
+.et .axis span {position:absolute; top:calc(50% - .38rem); margin-left:-.38rem; width:.76rem; height:.76rem; border-radius:50%; background:#0d6152; box-shadow:0 0 0 2px white; z-index:1}
+.et .table td:last-child {max-width:38rem; white-space:normal; min-width:6rem}
+@media(max-width:760px) {
+ .et .pair {grid-template-columns:1fr auto; gap:.3rem; font-size:.9rem}
+ .et .axis {grid-column:1 / -1; grid-row:2}
+ .et .table td:last-child {min-width:8rem}
+}

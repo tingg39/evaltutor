@@ -151,6 +151,10 @@ activemq-data/
 
 # Environments
 .env
+.evaltutor/
+.env.*
+!.env.example
+*.sqlite3*
 .envrc
 .venv
 env/
